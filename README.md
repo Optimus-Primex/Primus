@@ -218,4 +218,4 @@ reviews (method, findings, fixes).
 
 ## License
 
-[MIT](LICENSE) © 2026 Primex-Tech
+[MIT](LICENSE) © 2026 Optimus-Primex

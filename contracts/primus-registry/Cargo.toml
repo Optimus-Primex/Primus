@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.84.0"
 description = "On-chain monitor registry and status attestations for Primus"
 license = "MIT"
-repository = "https://github.com/Primex-Tech/Primus"
+repository = "https://github.com/Optimus-Primex/Primus"
 publish = false
 
 [lib]

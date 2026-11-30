@@ -1,0 +1,18 @@
+# Default owners for everything in the repository.
+* @Primex-Tech
+
+# Flask app (API, auth, dashboard, services, check types).
+/primus/ @Primex-Tech
+
+# Soroban registry contract.
+/contracts/ @Primex-Tech
+
+# Database migrations.
+/migrations/ @Primex-Tech
+
+# Docs, CI, and backlog process.
+/docs/ @Primex-Tech
+/.github/ @Primex-Tech
+README.md @Primex-Tech
+BACKLOG.md @Primex-Tech
+ROADMAP.md @Primex-Tech
