@@ -7,6 +7,7 @@ from urllib.error import URLError
 
 import pytest
 
+from primus.services.check_types.stellar import common
 from primus.services.validators import (
     PublicOnlyRedirectHandler,
     ValidationError,
@@ -16,6 +17,46 @@ from primus.services.validators import (
     validate_url,
     validate_user_credentials,
 )
+
+VALID_ACCOUNT = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+VALID_CONTRACT = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4"
+
+
+@pytest.mark.parametrize(
+    "validator,valid,wrong_type",
+    [
+        (common.is_account_id, VALID_ACCOUNT, VALID_CONTRACT),
+        (common.is_contract_id, VALID_CONTRACT, VALID_ACCOUNT),
+    ],
+)
+def test_stellar_strkeys_require_valid_checksums_and_address_types(validator, valid, wrong_type):
+    assert validator(valid)
+    assert not validator(valid[:-1] + "A")
+    assert not validator(valid[0] + "A" * 55)
+    assert not validator(wrong_type)
+    for invalid in (None, 123, b"address", "", valid.lower(), valid + " "):
+        assert not validator(invalid)
+
+
+@pytest.mark.parametrize(
+    "monitor_type,field,address",
+    [
+        ("stellar-account", "account_id", VALID_ACCOUNT),
+        ("soroban-contract", "contract_id", VALID_CONTRACT),
+        ("stellar-asset", "asset_issuer", VALID_ACCOUNT),
+    ],
+)
+def test_stellar_monitor_validation_rejects_checksum_typos(app, monitor_type, field, address):
+    payload = {
+        "name": "Stellar checksum check",
+        "url": "https://example.com",
+        "type": monitor_type,
+        "type_config": {field: address, "asset_code": "USDC"},
+    }
+    assert validate_monitor_payload(payload, app.config)["type_config"][field] == address
+    payload["type_config"][field] = address[:-1] + "A"
+    with pytest.raises(ValidationError, match=field):
+        validate_monitor_payload(payload, app.config)
 
 
 @pytest.mark.parametrize(
