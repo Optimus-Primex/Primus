@@ -1,3 +1,8 @@
+"""Alembic environment for Primus (Flask-Migrate).
+
+The database URL and target metadata are provided by the Flask application
+context that Flask-Migrate pushes, so this file stores no project credentials.
+"""
 import logging
 from logging.config import fileConfig
 

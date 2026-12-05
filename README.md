@@ -13,12 +13,26 @@ It ships with a web dashboard, a token-authenticated REST API, a background
 scheduler, a CLI, database migrations, a test suite, and CI — so you can run it
 on a laptop, a VPS, or in a container without depending on a third-party SaaS.
 
+> **Wave contributors:** start with a `good first issue` such as
+> [#201](https://github.com/Optimus-Primex/Primus/issues/201) (filter Soroban
+> contract events by topic) or
+> [#203](https://github.com/Optimus-Primex/Primus/issues/203) (validate Stellar
+> strkeys). See [`DRIPS_WAVE.md`](DRIPS_WAVE.md) for the labeled issue plan.
+
 ## Why Primus?
 
 Most uptime tools are either hosted services (your data lives elsewhere) or
 heavy monitoring stacks. Primus targets the middle ground: a **small, readable,
 single-service** monitor that you fully own. The whole application is a single
 Python/Flask codebase you can audit in an afternoon.
+
+## Stellar & Soroban focus
+
+Primus is built for teams running on Stellar. Beyond generic HTTP checks it
+monitors **Stellar Horizon** ledger lag, **Soroban RPC** health and passphrase,
+**Soroban contract** events, and **Stellar account/asset** state, and it can
+publish monitor status on-chain through the included Soroban registry contract.
+See [`docs/stellar.md`](docs/stellar.md) for the check types and setup.
 
 ## Features
 

@@ -1,1 +1,9 @@
-Single-database configuration for Flask.
+# Primus database migrations
+
+Flask-Migrate / Alembic migrations for the Primus service (`primus` package).
+
+- Apply pending migrations from the repository root with `flask db upgrade`.
+- Create a revision with `flask db migrate -m "describe change"`, then review and
+  commit the generated file in `migrations/versions/`.
+- The database URL comes from the active Primus configuration; nothing here
+  hard-codes credentials.

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import UTC, datetime
 
 from ...validators import ValidationError
@@ -30,8 +29,6 @@ DEFAULT_NETWORK = "mainnet"
 DEFAULT_MAX_LEDGER_LAG = 30
 MAX_LEDGER_LAG = 86400
 
-_STRKEY_RE = re.compile(r"^[A-Z2-7]{56}$")
-
 
 def normalise_network(value) -> str:
     """Validate and normalise a Stellar network name."""
@@ -46,13 +43,21 @@ def normalise_network(value) -> str:
 def is_account_id(value) -> bool:
     """True for a Stellar account strkey (``G...``)."""
 
-    return isinstance(value, str) and value.startswith("G") and bool(_STRKEY_RE.match(value))
+    if not isinstance(value, str):
+        return False
+    from stellar_sdk import StrKey
+
+    return StrKey.is_valid_ed25519_public_key(value)
 
 
 def is_contract_id(value) -> bool:
     """True for a Soroban contract strkey (``C...``)."""
 
-    return isinstance(value, str) and value.startswith("C") and bool(_STRKEY_RE.match(value))
+    if not isinstance(value, str):
+        return False
+    from stellar_sdk import StrKey
+
+    return StrKey.is_valid_contract(value)
 
 
 def validate_max_lag(value, field: str = "max_ledger_lag_seconds") -> int:
