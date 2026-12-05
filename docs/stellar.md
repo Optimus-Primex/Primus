@@ -53,6 +53,11 @@ curl -X POST http://localhost:5000/api/monitors \
 
 Watch a Soroban contract's events:
 
+The contract and account identifiers below are checksum-valid synthetic examples,
+not deployed contracts or funded accounts. Replace them with your own network's
+identifiers. Account (`G...`), contract (`C...`) and asset-issuer fields validate
+the StrKey checksum as well as the address type.
+
 ```json
 {
   "name": "My Soroban contract",
@@ -75,7 +80,7 @@ Check an account's XLM balance:
   "url": "https://horizon.stellar.org",
   "type": "stellar-account",
   "type_config": {
-    "account_id": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+    "account_id": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
     "min_xlm_balance": 100
   }
 }

@@ -4,6 +4,13 @@ All notable changes to Primus are documented here. This project follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Validate Stellar account and contract identifiers with their StrKey checksums,
+  including issued-asset issuer accounts.
+
 ## [0.1.0] - 2026-10-21
 
 ### Added
