@@ -19,7 +19,7 @@ classifiers = [
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2"]
-stellar = ["stellar-sdk==16.1.0"]
+stellar = ["stellar-sdk==17.0.1"]
 
 [project.urls]
 Homepage = "https://github.com/Optimus-Primex/Primus"
