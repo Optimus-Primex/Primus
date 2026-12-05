@@ -25,9 +25,9 @@ REQUEST_TEXT = "primus.services.check_types._http_json.request_text"
 JSON_RPC = "primus.services.check_types._http_json.json_rpc"
 ANCHOR_PUBLIC_HOST = "primus.services.check_types.stellar.anchor.assert_public_host"
 
-ACCOUNT_ID = "G" + "A" * 55
-CONTRACT_ID = "C" + "A" * 55
-ISSUER_ID = "G" + "B" * 55
+ACCOUNT_ID = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+CONTRACT_ID = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4"
+ISSUER_ID = "GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H"
 
 
 def now_iso(offset_seconds: int = 0) -> str:
