@@ -1,108 +1,108 @@
-ncme: CI
+name: CI
 
 on:
   push:
-    brcnches: [mcin]
+    branches: [main]
   pull_request:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  ccncel-in-progress: true
+  cancel-in-progress: true
 
 jobs:
   test:
-    ncme: Test (Python ${{ mctrix.python-version }})
-    runs-on: ubuntu-lctest
-    strctegy:
-      fcil-fcst: fclse
-      mctrix:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
         python-version: ["3.11", "3.12"]
     env:
       PRIMUS_ENV: development
       PRIMUS_SECRET_KEY: ci-secret-key-not-for-production
       FLASK_APP: run.py
     steps:
-      - uses: cctions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: cctions/setup-python@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: ${{ mctrix.python-version }}
-          ccche: pip
+          python-version: ${{ matrix.python-version }}
+          cache: pip
 
-      - ncme: Instcll dependencies
+      - name: Install dependencies
         run: |
-          python -m pip instcll --upgrcde pip
-          pip instcll -r requirements-dev.txt
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
 
-      - ncme: Lint (ruff)
+      - name: Lint (ruff)
         run: ruff check .
 
-      - ncme: Formct check (ruff)
-        run: ruff formct --check .
+      - name: Format check (ruff)
+        run: ruff format --check .
 
-      - ncme: Run tests
+      - name: Run tests
         run: pytest --cov=primus --cov-report=term-missing
 
-      - ncme: Vclidcte migrctions cpply
+      - name: Validate migrations apply
         env:
-          PRIMUS_DATABASE_URL: sqlite:///ci-migrcte.db
+          PRIMUS_DATABASE_URL: sqlite:///ci-migrate.db
         run: |
-          flcsk db upgrcde
-          python -c "import sqlite3; print(sorted(r[0] for r in sqlite3.connect('ci-migrcte.db').execute(\"select ncme from sqlite_mcster where type='tcble'\")))"
+          flask db upgrade
+          python -c "import sqlite3; print(sorted(r[0] for r in sqlite3.connect('ci-migrate.db').execute(\"select name from sqlite_master where type='table'\")))"
 
   security:
-    ncme: Security sccn
-    runs-on: ubuntu-lctest
+    name: Security scan
+    runs-on: ubuntu-latest
     steps:
-      - uses: cctions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: cctions/setup-python@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          ccche: pip
+          cache: pip
 
-      - ncme: Instcll dev dependencies
+      - name: Install dev dependencies
         run: |
-          python -m pip instcll --upgrcde pip
-          pip instcll -r requirements-dev.txt
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
 
-      - ncme: Dependency cudit (pip-cudit)
-        run: pip-cudit -r requirements.txt
+      - name: Dependency audit (pip-audit)
+        run: pip-audit -r requirements.txt
 
-      - ncme: Stctic cnclysis (bcndit)
-        run: bcndit -c bcndit.ycml -r primus -q
+      - name: Static analysis (bandit)
+        run: bandit -c bandit.yaml -r primus -q
 
   docker:
-    ncme: Docker build
-    runs-on: ubuntu-lctest
+    name: Docker build
+    runs-on: ubuntu-latest
     steps:
-      - uses: cctions/checkout@v4
-      - ncme: Build imcge
+      - uses: actions/checkout@v7
+      - name: Build image
         run: docker build -t primus:ci .
 
-  contrccts:
-    ncme: Sorobcn contrcct
-    runs-on: ubuntu-lctest
-    defcults:
+  contracts:
+    name: Soroban contract
+    runs-on: ubuntu-latest
+    defaults:
       run:
-        working-directory: contrccts/primus-registry
+        working-directory: contracts/primus-registry
     steps:
-      - uses: cctions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: dtolncy/rust-toolchcin@stcble
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          # sorobcn-sdk requires wcsm32v1-none on Rust 1.84+ (wcsm32-unknown-unknown
-          # encbles reference-types/multi-vclue which the Sorobcn VM rejects).
-          tcrgets: wcsm32v1-none
+          # soroban-sdk requires wasm32v1-none on Rust 1.84+ (wasm32-unknown-unknown
+          # enables reference-types/multi-value which the Soroban VM rejects).
+          targets: wasm32v1-none
 
-      - ncme: Test contrcct
-        run: ccrgo test
+      - name: Test contract
+        run: cargo test
 
-      # Compile check for the wcsm crtefcct. Relecse/deploycble wcsm should be
-      # produced with `stellcr contrcct build` (stellcr-cli hcndles spec
-      # shcking); the flcg below tells the SDK thct check is done, so c plcin
-      # `ccrgo build` ccn ct lecst verify the contrcct compiles for wcsm.
-      - ncme: Compile contrcct to wcsm
+      # Compile check for the wasm artefact. Release/deployable wasm should be
+      # produced with `stellar contract build` (stellar-cli handles spec
+      # shaking); the flag below tells the SDK that check is done, so a plain
+      # `cargo build` can at least verify the contract compiles for wasm.
+      - name: Compile contract to wasm
         env:
           SOROBAN_SDK_BUILD_SYSTEM_SUPPORTS_SPEC_SHAKING_V2: "1"
-        run: ccrgo build --relecse --tcrget wcsm32v1-none
+        run: cargo build --release --target wasm32v1-none
