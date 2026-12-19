@@ -12,6 +12,7 @@ are protocol-agnostic.
 | `stellar-horizon` | Horizon reachable and the latest ledger's close lag is within bounds | `network`, `max_ledger_lag_seconds` |
 | `soroban-rpc` | Soroban RPC node health, latest ledger and network passphrase | `network`, `max_ledger_lag_seconds`, `verify_passphrase` |
 | `soroban-contract` | A deployed contract's event stream via `getEvents` | `network`, `contract_id`, `lookback_ledgers`, `expect_events` |
+| `soroban-contract-state` | A contract's on-chain state via `getLedgerEntries` or read-only `simulateTransaction` | `network`, `contract_id`, `function_name`, `function_args`, `storage_key`, `durability`, `ledger_key`, `expected_value` |
 | `stellar-account` | An account exists and its XLM balance meets a minimum | `network`, `account_id`, `min_xlm_balance` |
 | `stellar-asset` | An issued asset exists on Horizon | `network`, `asset_code`, `asset_issuer` |
 | `stellar-anchor` | An anchor's `stellar.toml` and SEP-24/SEP-31 info endpoints | `network`, `services`, `asset_code`, `require_deposit`, `require_withdraw`, `required_fields` |
@@ -71,6 +72,49 @@ the StrKey checksum as well as the address type.
   }
 }
 ```
+
+Assert a Soroban contract's on-chain state (either via a read-only view call
+using `simulateTransaction`, or by reading contract data directly with
+`getLedgerEntries` using `storage_key` + `durability` or a raw base64
+`ledger_key` XDR):
+
+```json
+{
+  "name": "Contract pause flag",
+  "url": "https://soroban-testnet.stellar.org",
+  "type": "soroban-contract-state",
+  "type_config": {
+    "network": "testnet",
+    "contract_id": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+    "storage_key": "paused",
+    "durability": "persistent",
+    "expected_value": false
+  }
+}
+```
+
+Or invoke a read-only view function via `simulateTransaction`:
+
+```json
+{
+  "name": "Contract view check",
+  "url": "https://soroban-testnet.stellar.org",
+  "type": "soroban-contract-state",
+  "type_config": {
+    "network": "testnet",
+    "contract_id": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+    "function_name": "is_paused",
+    "function_args": [],
+    "expected_value": false
+  }
+}
+```
+
+- Specify exactly one of `function_name`, `storage_key`, or `ledger_key`.
+- `durability` is `persistent` (default), `temporary`, or `instance` (for
+  `storage_key` lookups).
+- `expected_value` is optional; omit it to assert only that the state entry or
+  view call returns a value.
 
 Check an account's XLM balance:
 
