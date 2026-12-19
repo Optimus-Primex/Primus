@@ -59,6 +59,7 @@ def test_stellar_types_are_registered():
         "stellar-horizon",
         "soroban-rpc",
         "soroban-contract",
+        "soroban-token-balance",
         "stellar-account",
         "stellar-asset",
         "stellar-anchor",
@@ -598,6 +599,183 @@ def test_validate_anchor_rejects_withdraw_with_sep31(app):
                 "url": "https://anchor.example.com",
                 "type": "stellar-anchor",
                 "type_config": {"services": "sep31", "require_withdraw": True},
+            },
+            app.config,
+        )
+
+
+# -- SEP-41 / SAC token balance (Issue #196) --------------------------------
+def test_soroban_token_balance_success(monkeypatch):
+    from stellar_sdk import scval
+
+    # 250.5 USDC with 7 decimals = 2_505_000_000 stroops
+    retval_xdr = scval.to_int128(2_505_000_000).to_xdr()
+
+    def _fake(url, method, params=None, **kwargs):
+        assert method == "simulateTransaction"
+        assert isinstance(params["transaction"], str) and params["transaction"]
+        return {"results": [{"xdr": retval_xdr}], "latestLedger": 6100}, None, 6.0
+
+    monkeypatch.setattr(JSON_RPC, _fake)
+    monitor = make_monitor(
+        type="soroban-token-balance",
+        url="https://soroban-testnet.stellar.org",
+        type_config={
+            "network": "testnet",
+            "contract_id": CONTRACT_ID,
+            "account_id": ACCOUNT_ID,
+            "min_balance": "100.5",
+            "decimals": 7,
+        },
+    )
+    result = get_check_type("soroban-token-balance").run(monitor, allow_private=True)
+    assert result.success
+    assert result.detail["raw_balance"] == 2_505_000_000
+    assert result.detail["balance"] == "250.5"
+    assert result.detail["latest_ledger"] == 6100
+
+
+def test_soroban_token_balance_below_minimum_fails(monkeypatch):
+    from stellar_sdk import scval
+
+    # 49.9999999 < 50
+    retval_xdr = scval.to_int128(499_999_999).to_xdr()
+    monkeypatch.setattr(
+        JSON_RPC,
+        lambda url, method, params=None, **kw: (
+            {"results": [{"xdr": retval_xdr}], "latestLedger": 6101},
+            None,
+            5.0,
+        ),
+    )
+    monitor = make_monitor(
+        type="soroban-token-balance",
+        url="https://soroban-testnet.stellar.org",
+        type_config={
+            "network": "testnet",
+            "contract_id": CONTRACT_ID,
+            "account_id": ACCOUNT_ID,
+            "min_balance": 50,
+            "decimals": 7,
+        },
+    )
+    result = get_check_type("soroban-token-balance").run(monitor, allow_private=True)
+    assert not result.success
+    assert "below minimum" in result.error.lower()
+    assert result.detail["raw_balance"] == 499_999_999
+    assert result.detail["balance"] == "49.9999999"
+
+
+def test_soroban_token_balance_contract_holder_and_rpc_failures(monkeypatch):
+    from stellar_sdk import scval
+
+    # Contract-held treasury balance with 0 decimals
+    retval_xdr = scval.to_int128(10).to_xdr()
+    monkeypatch.setattr(
+        JSON_RPC,
+        lambda url, method, params=None, **kw: (
+            {"results": [{"xdr": retval_xdr}], "latestLedger": 6102},
+            None,
+            4.0,
+        ),
+    )
+    monitor = make_monitor(
+        type="soroban-token-balance",
+        url="https://soroban-testnet.stellar.org",
+        type_config={
+            "network": "testnet",
+            "contract_id": CONTRACT_ID,
+            "account_id": CONTRACT_ID,
+            "min_balance": 10,
+            "decimals": 0,
+        },
+    )
+    ok = get_check_type("soroban-token-balance").run(monitor, allow_private=True)
+    assert ok.success
+    assert ok.detail["raw_balance"] == 10
+
+    # Simulation error
+    monkeypatch.setattr(
+        JSON_RPC,
+        lambda url, method, params=None, **kw: ({"error": "HostError: missing fn"}, None, 3.0),
+    )
+    sim_err = get_check_type("soroban-token-balance").run(monitor, allow_private=True)
+    assert not sim_err.success
+    assert "simulation error" in sim_err.error.lower()
+
+    # Transport/RPC error
+    monkeypatch.setattr(
+        JSON_RPC,
+        lambda url, method, params=None, **kw: (None, "RPC returned HTTP 503", 0.0),
+    )
+    rpc_err = get_check_type("soroban-token-balance").run(monitor, allow_private=True)
+    assert not rpc_err.success
+    assert "503" in rpc_err.error
+
+
+def test_validate_soroban_token_balance_config(app):
+    cleaned = validate_monitor_payload(
+        {
+            "name": "SAC USDC",
+            "url": "https://soroban-testnet.stellar.org",
+            "type": "soroban-token-balance",
+            "type_config": {
+                "network": "testnet",
+                "contract_id": CONTRACT_ID,
+                "account_id": ACCOUNT_ID,
+                "min_balance": "12.5",
+                "decimals": 7,
+            },
+        },
+        app.config,
+    )
+    assert cleaned["type"] == "soroban-token-balance"
+    assert cleaned["type_config"]["decimals"] == 7
+    assert cleaned["type_config"]["min_balance"] == "12.5"
+
+    # Rejects negative min_balance
+    with pytest.raises(ValidationError):
+        validate_monitor_payload(
+            {
+                "name": "Bad",
+                "url": "https://soroban-testnet.stellar.org",
+                "type": "soroban-token-balance",
+                "type_config": {
+                    "contract_id": CONTRACT_ID,
+                    "account_id": ACCOUNT_ID,
+                    "min_balance": -1,
+                },
+            },
+            app.config,
+        )
+
+    # Rejects out-of-range decimals
+    with pytest.raises(ValidationError):
+        validate_monitor_payload(
+            {
+                "name": "Bad",
+                "url": "https://soroban-testnet.stellar.org",
+                "type": "soroban-token-balance",
+                "type_config": {
+                    "contract_id": CONTRACT_ID,
+                    "account_id": ACCOUNT_ID,
+                    "decimals": 25,
+                },
+            },
+            app.config,
+        )
+
+    # Rejects invalid account_id
+    with pytest.raises(ValidationError):
+        validate_monitor_payload(
+            {
+                "name": "Bad",
+                "url": "https://soroban-testnet.stellar.org",
+                "type": "soroban-token-balance",
+                "type_config": {
+                    "contract_id": CONTRACT_ID,
+                    "account_id": "not-an-address",
+                },
             },
             app.config,
         )

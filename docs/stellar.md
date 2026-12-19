@@ -12,6 +12,7 @@ are protocol-agnostic.
 | `stellar-horizon` | Horizon reachable and the latest ledger's close lag is within bounds | `network`, `max_ledger_lag_seconds` |
 | `soroban-rpc` | Soroban RPC node health, latest ledger and network passphrase | `network`, `max_ledger_lag_seconds`, `verify_passphrase` |
 | `soroban-contract` | A deployed contract's event stream via `getEvents` | `network`, `contract_id`, `lookback_ledgers`, `expect_events` |
+| `soroban-token-balance` | A SEP-41 / SAC token balance via `simulateTransaction` | `network`, `contract_id`, `account_id`, `min_balance`, `decimals` |
 | `stellar-account` | An account exists and its XLM balance meets a minimum | `network`, `account_id`, `min_xlm_balance` |
 | `stellar-asset` | An issued asset exists on Horizon | `network`, `asset_code`, `asset_issuer` |
 | `stellar-anchor` | An anchor's `stellar.toml` and SEP-24/SEP-31 info endpoints | `network`, `services`, `asset_code`, `require_deposit`, `require_withdraw`, `required_fields` |
@@ -82,6 +83,25 @@ Check an account's XLM balance:
   "type_config": {
     "account_id": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
     "min_xlm_balance": 100
+  }
+}
+```
+
+Monitor a SEP-41 / Stellar Asset Contract (SAC) token balance (the monitor
+`url` is the Soroban RPC endpoint, and `detail.raw_balance` records the raw
+`i128` base-unit balance):
+
+```json
+{
+  "name": "Treasury USDC (SAC)",
+  "url": "https://soroban-testnet.stellar.org",
+  "type": "soroban-token-balance",
+  "type_config": {
+    "network": "testnet",
+    "contract_id": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+    "account_id": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+    "min_balance": 100,
+    "decimals": 7
   }
 }
 ```
