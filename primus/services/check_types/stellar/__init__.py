@@ -10,6 +10,7 @@ from .anchor import StellarAnchorCheck
 from .horizon import StellarHorizonCheck
 from .soroban_contract import SorobanContractCheck
 from .soroban_rpc import SorobanRpcCheck
+from .soroban_state import SorobanContractStateCheck
 
 
 def register_stellar_types(register) -> None:
@@ -18,6 +19,7 @@ def register_stellar_types(register) -> None:
     register(StellarHorizonCheck())
     register(SorobanRpcCheck())
     register(SorobanContractCheck())
+    register(SorobanContractStateCheck())
     register(StellarAccountCheck())
     register(StellarAssetCheck())
     register(StellarAnchorCheck())
@@ -25,6 +27,7 @@ def register_stellar_types(register) -> None:
 
 __all__ = [
     "SorobanContractCheck",
+    "SorobanContractStateCheck",
     "SorobanRpcCheck",
     "StellarAccountCheck",
     "StellarAnchorCheck",

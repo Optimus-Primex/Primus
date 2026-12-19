@@ -59,6 +59,7 @@ def test_stellar_types_are_registered():
         "stellar-horizon",
         "soroban-rpc",
         "soroban-contract",
+        "soroban-contract-state",
         "stellar-account",
         "stellar-asset",
         "stellar-anchor",
@@ -598,6 +599,312 @@ def test_validate_anchor_rejects_withdraw_with_sep31(app):
                 "url": "https://anchor.example.com",
                 "type": "stellar-anchor",
                 "type_config": {"services": "sep31", "require_withdraw": True},
+            },
+            app.config,
+        )
+
+
+# -- Soroban contract state (Issue #195) ------------------------------------
+def _make_contract_data_entry_xdr(contract_id: str, key: str, val_scval, *, durability="persistent"):
+    from stellar_sdk import Address, scval, xdr
+
+    sc_address = Address(contract_id).to_xdr_sc_address()
+    if durability == "instance":
+        key_val = xdr.SCVal(xdr.SCValType.SCV_LEDGER_KEY_CONTRACT_INSTANCE)
+        stored_val = xdr.SCVal(
+            type=xdr.SCValType.SCV_CONTRACT_INSTANCE,
+            instance=xdr.SCContractInstance(
+                executable=xdr.ContractExecutable(
+                    type=xdr.ContractExecutableType.CONTRACT_EXECUTABLE_STELLAR_ASSET
+                ),
+                storage=xdr.SCMap([xdr.SCMapEntry(key=scval.to_symbol(key), val=val_scval)]),
+            ),
+        )
+        dur = xdr.ContractDataDurability.PERSISTENT
+    else:
+        key_val = scval.to_symbol(key)
+        stored_val = val_scval
+        dur = (
+            xdr.ContractDataDurability.TEMPORARY
+            if durability == "temporary"
+            else xdr.ContractDataDurability.PERSISTENT
+        )
+    entry = xdr.LedgerEntryData(
+        type=xdr.LedgerEntryType.CONTRACT_DATA,
+        contract_data=xdr.ContractDataEntry(
+            ext=xdr.ExtensionPoint(0),
+            contract=sc_address,
+            key=key_val,
+            durability=dur,
+            val=stored_val,
+        ),
+    )
+    return entry.to_xdr()
+
+
+def test_soroban_state_ledger_entry_success(monkeypatch):
+    from stellar_sdk import scval
+
+    entry_xdr = _make_contract_data_entry_xdr(CONTRACT_ID, "paused", scval.to_bool(False))
+
+    def _fake(url, method, params=None, **kwargs):
+        assert method == "getLedgerEntries"
+        assert len(params["keys"]) == 1
+        return {"entries": [{"xdr": entry_xdr}], "latestLedger": 4200}, None, 6.5
+
+    monkeypatch.setattr(JSON_RPC, _fake)
+    monitor = make_monitor(
+        type="soroban-contract-state",
+        url="https://soroban-testnet.stellar.org",
+        type_config={
+            "network": "testnet",
+            "contract_id": CONTRACT_ID,
+            "storage_key": "paused",
+            "durability": "persistent",
+            "expected_value": False,
+        },
+    )
+    result = get_check_type("soroban-contract-state").run(monitor, allow_private=True)
+    assert result.success
+    assert result.detail["mode"] == "ledger_key"
+    assert result.detail["value"] is False
+    assert result.detail["latest_ledger"] == 4200
+
+
+def test_soroban_state_instance_storage_and_strict_bool_mismatch(monkeypatch):
+    from stellar_sdk import scval
+
+    entry_xdr = _make_contract_data_entry_xdr(
+        CONTRACT_ID, "paused", scval.to_bool(False), durability="instance"
+    )
+    monkeypatch.setattr(
+        JSON_RPC,
+        lambda url, method, params=None, **kw: (
+            {"entries": [{"xdr": entry_xdr}], "latestLedger": 4201},
+            None,
+            4.0,
+        ),
+    )
+
+    # Strict bool vs int: False must NOT match expected_value=0
+    monitor = make_monitor(
+        type="soroban-contract-state",
+        url="https://soroban-testnet.stellar.org",
+        type_config={
+            "network": "testnet",
+            "contract_id": CONTRACT_ID,
+            "storage_key": "paused",
+            "durability": "instance",
+            "expected_value": 0,
+        },
+    )
+    result = get_check_type("soroban-contract-state").run(monitor, allow_private=True)
+    assert not result.success
+    assert "mismatch" in result.error.lower()
+    assert result.detail["value"] is False
+
+
+def test_soroban_state_ledger_entry_not_found_fails(monkeypatch):
+    monkeypatch.setattr(
+        JSON_RPC,
+        lambda url, method, params=None, **kw: ({"entries": [], "latestLedger": 4202}, None, 3.0),
+    )
+    monitor = make_monitor(
+        type="soroban-contract-state",
+        url="https://soroban-testnet.stellar.org",
+        type_config={
+            "network": "testnet",
+            "contract_id": CONTRACT_ID,
+            "storage_key": "missing_key",
+        },
+    )
+    result = get_check_type("soroban-contract-state").run(monitor, allow_private=True)
+    assert not result.success
+    assert "not found" in result.error.lower()
+
+
+def test_soroban_state_raw_ledger_key_xdr_success(monkeypatch):
+    from stellar_sdk import Address, scval, xdr
+
+    raw_key = xdr.LedgerKey(
+        type=xdr.LedgerEntryType.CONTRACT_DATA,
+        contract_data=xdr.LedgerKeyContractData(
+            contract=Address(CONTRACT_ID).to_xdr_sc_address(),
+            key=scval.to_symbol("version"),
+            durability=xdr.ContractDataDurability.PERSISTENT,
+        ),
+    ).to_xdr()
+    entry_xdr = _make_contract_data_entry_xdr(CONTRACT_ID, "version", scval.to_uint32(3))
+
+    def _fake(url, method, params=None, **kwargs):
+        assert method == "getLedgerEntries"
+        assert params["keys"] == [raw_key]
+        return {"entries": [{"xdr": entry_xdr}], "latestLedger": 4210}, None, 5.0
+
+    monkeypatch.setattr(JSON_RPC, _fake)
+    monitor = make_monitor(
+        type="soroban-contract-state",
+        url="https://soroban-testnet.stellar.org",
+        type_config={
+            "network": "testnet",
+            "contract_id": CONTRACT_ID,
+            "ledger_key": raw_key,
+            "expected_value": 3,
+        },
+    )
+    result = get_check_type("soroban-contract-state").run(monitor, allow_private=True)
+    assert result.success
+    assert result.detail["value"] == 3
+
+
+def test_soroban_state_view_function_success(monkeypatch):
+    from stellar_sdk import scval
+
+    retval_xdr = scval.to_string("active").to_xdr()
+
+    def _fake(url, method, params=None, **kwargs):
+        assert method == "simulateTransaction"
+        assert isinstance(params["transaction"], str) and params["transaction"]
+        return {"results": [{"xdr": retval_xdr}], "latestLedger": 5000}, None, 7.0
+
+    monkeypatch.setattr(JSON_RPC, _fake)
+    monitor = make_monitor(
+        type="soroban-contract-state",
+        url="https://soroban-testnet.stellar.org",
+        type_config={
+            "network": "testnet",
+            "contract_id": CONTRACT_ID,
+            "function_name": "get_status",
+            "function_args": [ACCOUNT_ID, {"type": "u32", "value": 7}],
+            "expected_value": "active",
+        },
+    )
+    result = get_check_type("soroban-contract-state").run(monitor, allow_private=True)
+    assert result.success
+    assert result.detail["mode"] == "view_function"
+    assert result.detail["function_name"] == "get_status"
+    assert result.detail["value"] == "active"
+
+
+def test_soroban_state_view_function_mismatch_and_rpc_error(monkeypatch):
+    from stellar_sdk import scval
+
+    retval_xdr = scval.to_bool(True).to_xdr()
+    monkeypatch.setattr(
+        JSON_RPC,
+        lambda url, method, params=None, **kw: (
+            {"results": [{"xdr": retval_xdr}], "latestLedger": 5001},
+            None,
+            5.0,
+        ),
+    )
+    monitor = make_monitor(
+        type="soroban-contract-state",
+        url="https://soroban-testnet.stellar.org",
+        type_config={
+            "network": "testnet",
+            "contract_id": CONTRACT_ID,
+            "function_name": "is_paused",
+            "expected_value": False,
+        },
+    )
+    mismatch = get_check_type("soroban-contract-state").run(monitor, allow_private=True)
+    assert not mismatch.success
+    assert "mismatch" in mismatch.error.lower()
+
+    # Simulation error returned by RPC
+    monkeypatch.setattr(
+        JSON_RPC,
+        lambda url, method, params=None, **kw: ({"error": "HostError: unreachable"}, None, 4.0),
+    )
+    sim_err = get_check_type("soroban-contract-state").run(monitor, allow_private=True)
+    assert not sim_err.success
+    assert "simulation error" in sim_err.error.lower()
+
+    # Transport / JSON-RPC error
+    monkeypatch.setattr(
+        JSON_RPC,
+        lambda url, method, params=None, **kw: (None, "RPC error: method unavailable", 0.0),
+    )
+    rpc_err = get_check_type("soroban-contract-state").run(monitor, allow_private=True)
+    assert not rpc_err.success
+    assert "rpc error" in rpc_err.error.lower()
+
+
+def test_validate_soroban_state_config(app):
+    cleaned = validate_monitor_payload(
+        {
+            "name": "Contract state",
+            "url": "https://soroban-testnet.stellar.org",
+            "type": "soroban-contract-state",
+            "type_config": {
+                "network": "testnet",
+                "contract_id": CONTRACT_ID,
+                "storage_key": "paused",
+                "durability": "persistent",
+                "expected_value": False,
+            },
+        },
+        app.config,
+    )
+    assert cleaned["type"] == "soroban-contract-state"
+    assert cleaned["type_config"]["storage_key"] == "paused"
+
+    # Rejects missing target (none of function_name, ledger_key, storage_key)
+    with pytest.raises(ValidationError):
+        validate_monitor_payload(
+            {
+                "name": "Bad",
+                "url": "https://soroban-testnet.stellar.org",
+                "type": "soroban-contract-state",
+                "type_config": {"contract_id": CONTRACT_ID},
+            },
+            app.config,
+        )
+
+    # Rejects ambiguous multiple targets
+    with pytest.raises(ValidationError):
+        validate_monitor_payload(
+            {
+                "name": "Bad",
+                "url": "https://soroban-testnet.stellar.org",
+                "type": "soroban-contract-state",
+                "type_config": {
+                    "contract_id": CONTRACT_ID,
+                    "function_name": "get_status",
+                    "storage_key": "paused",
+                },
+            },
+            app.config,
+        )
+
+    # Rejects invalid durability
+    with pytest.raises(ValidationError):
+        validate_monitor_payload(
+            {
+                "name": "Bad",
+                "url": "https://soroban-testnet.stellar.org",
+                "type": "soroban-contract-state",
+                "type_config": {
+                    "contract_id": CONTRACT_ID,
+                    "storage_key": "paused",
+                    "durability": "ephemeral",
+                },
+            },
+            app.config,
+        )
+
+    # Rejects malformed ledger_key XDR
+    with pytest.raises(ValidationError):
+        validate_monitor_payload(
+            {
+                "name": "Bad",
+                "url": "https://soroban-testnet.stellar.org",
+                "type": "soroban-contract-state",
+                "type_config": {
+                    "contract_id": CONTRACT_ID,
+                    "ledger_key": "not-valid-xdr!!!",
+                },
             },
             app.config,
         )
