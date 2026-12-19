@@ -160,6 +160,136 @@ def test_soroban_rpc_transport_error_fails(monkeypatch):
     assert not result.success
 
 
+def test_soroban_rpc_failover_first_fails_second_succeeds(monkeypatch):
+    primary = "https://rpc-primary.example.com"
+    secondary = "https://rpc-secondary.example.com"
+    fallback = "https://soroban-testnet.stellar.org"
+    calls = []
+
+    def _fake(url, method, params=None, **kwargs):
+        calls.append((url, method))
+        if url == primary:
+            return None, "connection timed out", 0.0
+        if url == secondary:
+            if method == "getLatestLedger":
+                return {"sequence": 2000, "protocolVersion": 21, "closeTime": now_iso()}, None, 8.5
+            if method == "getHealth":
+                return {"status": "healthy"}, None, 4.0
+            if method == "getNetwork":
+                return {"passphrase": common.NETWORKS["testnet"]["passphrase"]}, None, 4.0
+        raise AssertionError(f"unexpected call {(url, method)}")
+
+    monkeypatch.setattr(JSON_RPC, _fake)
+    monitor = make_monitor(
+        type="soroban-rpc",
+        url=fallback,
+        type_config={"network": "testnet", "rpc_urls": [primary, secondary]},
+    )
+    result = get_check_type("soroban-rpc").run(monitor, allow_private=True)
+    assert result.success
+    assert result.detail["provider"] == secondary
+    assert result.detail["providers_tried"] == 2
+    assert result.detail["failed_providers"] == [{"url": primary, "error": "connection timed out"}]
+    assert all(url != fallback for url, _ in calls)
+
+
+def test_soroban_rpc_failover_falls_back_to_monitor_url(monkeypatch):
+    bad_provider = "https://rpc-down.example.com"
+    fallback = "https://soroban-testnet.stellar.org"
+
+    def _fake(url, method, params=None, **kwargs):
+        if url == bad_provider:
+            if method == "getLatestLedger":
+                return {"sequence": 100, "closeTime": now_iso()}, None, 5.0
+            if method == "getHealth":
+                return {"status": "unhealthy"}, None, 5.0
+        if url == fallback:
+            if method == "getLatestLedger":
+                return {"sequence": 2500, "closeTime": now_iso()}, None, 6.0
+            if method == "getHealth":
+                return {"status": "healthy"}, None, 3.0
+            if method == "getNetwork":
+                return {"passphrase": common.NETWORKS["testnet"]["passphrase"]}, None, 3.0
+        raise AssertionError(f"unexpected call {(url, method)}")
+
+    monkeypatch.setattr(JSON_RPC, _fake)
+    monitor = make_monitor(
+        type="soroban-rpc",
+        url=fallback,
+        type_config={"network": "testnet", "rpc_urls": [bad_provider]},
+    )
+    result = get_check_type("soroban-rpc").run(monitor, allow_private=True)
+    assert result.success
+    assert result.detail["provider"] == fallback
+    assert result.detail["providers_tried"] == 2
+    assert result.detail["failed_providers"][0]["url"] == bad_provider
+
+
+def test_soroban_rpc_failover_all_providers_fail(monkeypatch):
+    def _fake(url, method, params=None, **kwargs):
+        return None, f"{url} unavailable", 0.0
+
+    monkeypatch.setattr(JSON_RPC, _fake)
+    monitor = make_monitor(
+        type="soroban-rpc",
+        url="https://rpc-fallback.example.com",
+        type_config={
+            "network": "testnet",
+            "rpc_urls": ["https://rpc-1.example.com", "https://rpc-2.example.com"],
+        },
+    )
+    result = get_check_type("soroban-rpc").run(monitor, allow_private=True)
+    assert not result.success
+    assert "all 3 rpc providers failed" in result.error.lower()
+    assert result.detail["providers_tried"] == 3
+    assert len(result.detail["failed_providers"]) == 3
+
+
+def test_validate_soroban_rpc_urls_config(app):
+    cleaned = validate_monitor_payload(
+        {
+            "name": "Soroban RPC",
+            "url": "https://soroban-testnet.stellar.org",
+            "type": "soroban-rpc",
+            "type_config": {
+                "network": "testnet",
+                "rpc_urls": [
+                    "https://rpc-1.example.com",
+                    "https://rpc-1.example.com",
+                    "https://rpc-2.example.com",
+                ],
+            },
+        },
+        app.config,
+    )
+    assert cleaned["type_config"]["rpc_urls"] == [
+        "https://rpc-1.example.com",
+        "https://rpc-2.example.com",
+    ]
+
+    with pytest.raises(ValidationError):
+        validate_monitor_payload(
+            {
+                "name": "Bad",
+                "url": "https://soroban-testnet.stellar.org",
+                "type": "soroban-rpc",
+                "type_config": {"rpc_urls": "https://rpc-1.example.com"},
+            },
+            app.config,
+        )
+
+    with pytest.raises(ValidationError):
+        validate_monitor_payload(
+            {
+                "name": "Bad",
+                "url": "https://soroban-testnet.stellar.org",
+                "type": "soroban-rpc",
+                "type_config": {"rpc_urls": ["ftp://invalid.example.com"]},
+            },
+            app.config,
+        )
+
+
 # -- Soroban contract -------------------------------------------------------
 def test_soroban_contract_success(monkeypatch):
     def _fake(url, method, params=None, **kwargs):

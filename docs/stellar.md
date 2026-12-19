@@ -10,7 +10,7 @@ are protocol-agnostic.
 | `type` | What it checks | Key `type_config` fields |
 | --- | --- | --- |
 | `stellar-horizon` | Horizon reachable and the latest ledger's close lag is within bounds | `network`, `max_ledger_lag_seconds` |
-| `soroban-rpc` | Soroban RPC node health, latest ledger and network passphrase | `network`, `max_ledger_lag_seconds`, `verify_passphrase` |
+| `soroban-rpc` | Soroban RPC node health, latest ledger and network passphrase (with optional failover) | `network`, `max_ledger_lag_seconds`, `verify_passphrase`, `rpc_urls` |
 | `soroban-contract` | A deployed contract's event stream via `getEvents` | `network`, `contract_id`, `lookback_ledgers`, `expect_events` |
 | `stellar-account` | An account exists and its XLM balance meets a minimum | `network`, `account_id`, `min_xlm_balance` |
 | `stellar-asset` | An issued asset exists on Horizon | `network`, `asset_code`, `asset_issuer` |
@@ -49,6 +49,26 @@ curl -X POST http://localhost:5000/api/monitors \
         "type_config": {"network": "mainnet", "max_ledger_lag_seconds": 30},
         "interval_seconds": 60
       }'
+```
+
+Monitor a Soroban RPC endpoint with multi-provider failover (`rpc_urls` are
+tried in order with the monitor's primary `url` as fallback; `detail.provider`
+records which endpoint answered):
+
+```json
+{
+  "name": "Soroban RPC (mainnet failover)",
+  "url": "https://mainnet.sorobanrpc.com",
+  "type": "soroban-rpc",
+  "type_config": {
+    "network": "mainnet",
+    "max_ledger_lag_seconds": 30,
+    "rpc_urls": [
+      "https://rpc-1.example.com",
+      "https://rpc-2.example.com"
+    ]
+  }
+}
 ```
 
 Watch a Soroban contract's events:
