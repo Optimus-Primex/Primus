@@ -9,7 +9,7 @@ are protocol-agnostic.
 
 | `type` | What it checks | Key `type_config` fields |
 | --- | --- | --- |
-| `stellar-horizon` | Horizon reachable and the latest ledger's close lag is within bounds | `network`, `max_ledger_lag_seconds` |
+| `stellar-horizon` | Horizon reachable, latest ledger close lag, and close-time consensus health over a window | `network`, `max_ledger_lag_seconds`, `ledger_window`, `max_avg_close_time_seconds`, `max_close_time_seconds` |
 | `soroban-rpc` | Soroban RPC node health, latest ledger and network passphrase | `network`, `max_ledger_lag_seconds`, `verify_passphrase` |
 | `soroban-contract` | A deployed contract's event stream via `getEvents` | `network`, `contract_id`, `lookback_ledgers`, `expect_events` |
 | `stellar-account` | An account exists and its XLM balance meets a minimum | `network`, `account_id`, `min_xlm_balance` |
@@ -36,7 +36,8 @@ home domains, transfer servers, and redirects are rejected.
 
 ## Examples
 
-Monitor a Horizon endpoint for ledger lag:
+Monitor a Horizon endpoint for ledger lag and consensus close-time health over
+the last `ledger_window` ledgers:
 
 ```bash
 curl -X POST http://localhost:5000/api/monitors \
@@ -46,7 +47,13 @@ curl -X POST http://localhost:5000/api/monitors \
         "name": "Stellar Horizon (mainnet)",
         "url": "https://horizon.stellar.org",
         "type": "stellar-horizon",
-        "type_config": {"network": "mainnet", "max_ledger_lag_seconds": 30},
+        "type_config": {
+          "network": "mainnet",
+          "max_ledger_lag_seconds": 30,
+          "ledger_window": 10,
+          "max_avg_close_time_seconds": 8,
+          "max_close_time_seconds": 15
+        },
         "interval_seconds": 60
       }'
 ```

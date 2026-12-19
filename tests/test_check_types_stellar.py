@@ -101,6 +101,126 @@ def test_horizon_no_ledgers_fails(monkeypatch):
     assert "no ledgers" in result.error.lower()
 
 
+def test_horizon_close_time_window_stats_and_thresholds(monkeypatch):
+    captured_urls = []
+
+    def _fake(url, *args, **kwargs):
+        captured_urls.append(url)
+        data = {
+            "_embedded": {
+                "records": [
+                    {"sequence": 104, "closed_at": now_iso(-1), "protocol_version": 21},
+                    {"sequence": 103, "closed_at": now_iso(-6), "protocol_version": 21},
+                    {"sequence": 102, "closed_at": now_iso(-12), "protocol_version": 21},
+                    {"sequence": 101, "closed_at": now_iso(-17), "protocol_version": 21},
+                ]
+            }
+        }
+        return 200, data, 5.0
+
+    monkeypatch.setattr(REQUEST_JSON, _fake)
+    monitor = make_monitor(
+        type_config={
+            "ledger_window": 4,
+            "max_ledger_lag_seconds": 30,
+            "max_avg_close_time_seconds": 7.0,
+            "max_close_time_seconds": 10.0,
+        }
+    )
+    result = get_check_type("stellar-horizon").run(monitor, allow_private=True)
+    assert result.success
+    assert captured_urls == ["https://horizon.stellar.org/ledgers?order=desc&limit=4"]
+    assert result.detail["ledgers_sampled"] == 4
+    assert result.detail["intervals_sampled"] == 3
+    assert result.detail["avg_close_time_seconds"] == pytest.approx(5.33, abs=0.05)
+    assert result.detail["min_close_time_seconds"] == pytest.approx(5.0, abs=0.05)
+    assert result.detail["max_close_time_seconds"] == pytest.approx(6.0, abs=0.05)
+    assert result.detail["consensus_healthy"] is True
+
+
+def test_horizon_stalled_consensus_close_time_fails(monkeypatch):
+    # Latest ledger just closed (lag=2s), but prior ledgers had a 25s stall
+    data = {
+        "_embedded": {
+            "records": [
+                {"sequence": 203, "closed_at": now_iso(-2), "protocol_version": 21},
+                {"sequence": 202, "closed_at": now_iso(-27), "protocol_version": 21},
+                {"sequence": 201, "closed_at": now_iso(-32), "protocol_version": 21},
+            ]
+        }
+    }
+    monkeypatch.setattr(REQUEST_JSON, fake_request_json(200, data))
+
+    avg_fail = get_check_type("stellar-horizon").run(
+        make_monitor(
+            type_config={
+                "ledger_window": 3,
+                "max_ledger_lag_seconds": 30,
+                "max_avg_close_time_seconds": 10.0,
+            }
+        ),
+        allow_private=True,
+    )
+    assert not avg_fail.success
+    assert "average ledger close time" in avg_fail.error.lower()
+    assert avg_fail.detail["consensus_healthy"] is False
+
+    single_fail = get_check_type("stellar-horizon").run(
+        make_monitor(
+            type_config={
+                "ledger_window": 3,
+                "max_ledger_lag_seconds": 30,
+                "max_close_time_seconds": 15.0,
+            }
+        ),
+        allow_private=True,
+    )
+    assert not single_fail.success
+    assert "max ledger close time" in single_fail.error.lower()
+    assert single_fail.detail["max_close_time_seconds"] == pytest.approx(25.0, abs=0.05)
+
+
+def test_validate_horizon_close_time_config(app):
+    cleaned = validate_monitor_payload(
+        {
+            "name": "Consensus",
+            "url": "https://horizon.stellar.org",
+            "type": "stellar-horizon",
+            "type_config": {
+                "ledger_window": 20,
+                "max_avg_close_time_seconds": 8.5,
+                "max_close_time_seconds": 20,
+            },
+        },
+        app.config,
+    )
+    assert cleaned["type_config"]["ledger_window"] == 20
+    assert cleaned["type_config"]["max_avg_close_time_seconds"] == 8.5
+    assert cleaned["type_config"]["max_close_time_seconds"] == 20.0
+
+    with pytest.raises(ValidationError):
+        validate_monitor_payload(
+            {
+                "name": "Bad",
+                "url": "https://horizon.stellar.org",
+                "type": "stellar-horizon",
+                "type_config": {"ledger_window": 0},
+            },
+            app.config,
+        )
+
+    with pytest.raises(ValidationError):
+        validate_monitor_payload(
+            {
+                "name": "Bad",
+                "url": "https://horizon.stellar.org",
+                "type": "stellar-horizon",
+                "type_config": {"max_avg_close_time_seconds": -5},
+            },
+            app.config,
+        )
+
+
 # -- Soroban RPC ------------------------------------------------------------
 def _rpc_stub(latest, health=None, network=None):
     def _fake(url, method, params=None, **kwargs):
