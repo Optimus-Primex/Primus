@@ -8,6 +8,7 @@ from __future__ import annotations
 from .account import StellarAccountCheck, StellarAssetCheck
 from .anchor import StellarAnchorCheck
 from .horizon import StellarHorizonCheck
+from .sep10 import StellarSep10Check
 from .soroban_contract import SorobanContractCheck
 from .soroban_rpc import SorobanRpcCheck
 
@@ -21,6 +22,7 @@ def register_stellar_types(register) -> None:
     register(StellarAccountCheck())
     register(StellarAssetCheck())
     register(StellarAnchorCheck())
+    register(StellarSep10Check())
 
 
 __all__ = [
@@ -30,5 +32,6 @@ __all__ = [
     "StellarAnchorCheck",
     "StellarAssetCheck",
     "StellarHorizonCheck",
+    "StellarSep10Check",
     "register_stellar_types",
 ]

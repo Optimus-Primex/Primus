@@ -15,6 +15,7 @@ are protocol-agnostic.
 | `stellar-account` | An account exists and its XLM balance meets a minimum | `network`, `account_id`, `min_xlm_balance` |
 | `stellar-asset` | An issued asset exists on Horizon | `network`, `asset_code`, `asset_issuer` |
 | `stellar-anchor` | An anchor's `stellar.toml` and SEP-24/SEP-31 info endpoints | `network`, `services`, `asset_code`, `require_deposit`, `require_withdraw`, `required_fields` |
+| `stellar-sep10` | A SEP-10 Web Authentication endpoint's challenge transaction response | `network`, `account_id`, `endpoint_path`, `home_domain`, `signing_key`, `verify_passphrase`, `discover_toml` |
 
 All Stellar types are Horizon REST or Soroban JSON-RPC calls, so no extra
 Python dependency is required. `network` is one of `mainnet`, `testnet`,
@@ -113,6 +114,27 @@ transfer server):
   withdrawal asset. `require_withdraw` applies to SEP-24 only.
 - `required_fields`: optional list of field names that must be present on the
   asset's `/info` entry (for example `min_amount`, `max_amount`, `fee_fixed`).
+
+Check a SEP-10 Web Authentication endpoint (HTTPS required; validates challenge
+envelope XDR, sequence `0`, non-expired time bounds, `ManageData` operation,
+server signature, and network passphrase):
+
+```json
+{
+  "name": "Anchor SEP-10 Auth",
+  "url": "https://anchor.example.com",
+  "type": "stellar-sep10",
+  "type_config": {
+    "network": "testnet",
+    "endpoint_path": "/auth",
+    "account_id": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+    "verify_passphrase": true
+  }
+}
+```
+
+Set `"discover_toml": true` to resolve `WEB_AUTH_ENDPOINT` (and `SIGNING_KEY`)
+automatically from `/.well-known/stellar.toml`.
 
 ## The on-chain registry
 
