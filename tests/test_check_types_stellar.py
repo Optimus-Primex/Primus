@@ -62,6 +62,7 @@ def test_stellar_types_are_registered():
         "stellar-account",
         "stellar-asset",
         "stellar-anchor",
+        "stellar-sep10",
     } <= slugs
 
 
@@ -598,6 +599,184 @@ def test_validate_anchor_rejects_withdraw_with_sep31(app):
                 "url": "https://anchor.example.com",
                 "type": "stellar-anchor",
                 "type_config": {"services": "sep31", "require_withdraw": True},
+            },
+            app.config,
+        )
+
+
+# -- SEP-10 Web Authentication (Issue #200) ---------------------------------
+def _make_sep10_challenge(
+    *,
+    network: str = "testnet",
+    client_account: str = ACCOUNT_ID,
+    timeout: int = 300,
+):
+    from stellar_sdk import Keypair
+    from stellar_sdk.sep.stellar_web_authentication import build_challenge_transaction
+
+    server_kp = Keypair.random()
+    passphrase = common.NETWORKS[network]["passphrase"]
+    tx_xdr = build_challenge_transaction(
+        server_secret=server_kp.secret,
+        client_account_id=client_account,
+        home_domain="anchor.example.com",
+        web_auth_domain="auth.anchor.example.com",
+        network_passphrase=passphrase,
+        timeout=timeout,
+    )
+    return server_kp.public_key, tx_xdr, passphrase
+
+
+def test_sep10_challenge_success(monkeypatch):
+    server_pub, tx_xdr, passphrase = _make_sep10_challenge(network="testnet")
+    seen_urls = []
+
+    def _fake(url, *args, **kwargs):
+        seen_urls.append(url)
+        assert kwargs.get("require_https") is True
+        return 200, {"transaction": tx_xdr, "network_passphrase": passphrase}, 8.0
+
+    monkeypatch.setattr(REQUEST_JSON, _fake)
+    monitor = make_monitor(
+        type="stellar-sep10",
+        url="https://anchor.example.com",
+        type_config={
+            "network": "testnet",
+            "endpoint_path": "/auth",
+            "account_id": ACCOUNT_ID,
+            "signing_key": server_pub,
+            "home_domain": "anchor.example.com",
+        },
+    )
+    result = get_check_type("stellar-sep10").run(monitor, allow_private=True)
+    assert result.success
+    assert seen_urls == [
+        f"https://anchor.example.com/auth?account={ACCOUNT_ID}&home_domain=anchor.example.com"
+    ]
+    assert result.detail["server_account"] == server_pub
+    assert result.detail["signatures_count"] == 1
+    assert result.detail["time_bounds_valid"] is True
+
+
+def test_sep10_discover_toml_success(monkeypatch):
+    server_pub, tx_xdr, passphrase = _make_sep10_challenge(network="testnet")
+    toml_body = (
+        'WEB_AUTH_ENDPOINT = "https://auth.anchor.example.com/sep10"\n'
+        f'SIGNING_KEY = "{server_pub}"\n'
+    )
+    monkeypatch.setattr(REQUEST_TEXT, lambda url, **kw: (200, toml_body, 3.0))
+    monkeypatch.setattr(
+        REQUEST_JSON,
+        lambda url, **kw: (200, {"transaction": tx_xdr, "network_passphrase": passphrase}, 5.0),
+    )
+    monitor = make_monitor(
+        type="stellar-sep10",
+        url="https://anchor.example.com",
+        type_config={"network": "testnet", "discover_toml": True},
+    )
+    result = get_check_type("stellar-sep10").run(monitor, allow_private=True)
+    assert result.success
+    assert result.detail["auth_endpoint"] == "https://auth.anchor.example.com/sep10"
+    assert result.detail["server_account"] == server_pub
+
+
+def test_sep10_invalid_responses_fail(monkeypatch):
+    server_pub, tx_xdr, _ = _make_sep10_challenge(network="testnet")
+    monitor = make_monitor(
+        type="stellar-sep10",
+        url="https://anchor.example.com/auth",
+        type_config={"network": "testnet", "account_id": ACCOUNT_ID},
+    )
+
+    # 1. Missing transaction field
+    monkeypatch.setattr(REQUEST_JSON, fake_request_json(200, {"network_passphrase": "x"}))
+    missing = get_check_type("stellar-sep10").run(monitor, allow_private=True)
+    assert not missing.success
+    assert "transaction" in missing.error.lower()
+
+    # 2. Malformed XDR
+    monkeypatch.setattr(REQUEST_JSON, fake_request_json(200, {"transaction": "not-valid-xdr"}))
+    bad_xdr = get_check_type("stellar-sep10").run(monitor, allow_private=True)
+    assert not bad_xdr.success
+    assert "xdr" in bad_xdr.error.lower()
+
+    # 3. Network passphrase mismatch
+    monkeypatch.setattr(
+        REQUEST_JSON,
+        fake_request_json(
+            200,
+            {"transaction": tx_xdr, "network_passphrase": common.NETWORKS["mainnet"]["passphrase"]},
+        ),
+    )
+    wrong_net = get_check_type("stellar-sep10").run(monitor, allow_private=True)
+    assert not wrong_net.success
+    assert "passphrase" in wrong_net.error.lower()
+
+    # 4. Plain HTTP rejected
+    http_mon = make_monitor(type="stellar-sep10", url="http://anchor.example.com/auth")
+    plain_http = get_check_type("stellar-sep10").run(http_mon, allow_private=True)
+    assert not plain_http.success
+    assert "https" in plain_http.error.lower()
+
+    # 5. HTTP 500 error
+    monkeypatch.setattr(REQUEST_JSON, fake_request_json(500, {"error": "boom"}))
+    err_500 = get_check_type("stellar-sep10").run(monitor, allow_private=True)
+    assert not err_500.success
+    assert "500" in err_500.error
+
+    # 6. Wrong signing_key mismatch
+    monkeypatch.setattr(
+        REQUEST_JSON,
+        fake_request_json(
+            200,
+            {"transaction": tx_xdr, "network_passphrase": common.NETWORKS["testnet"]["passphrase"]},
+        ),
+    )
+    wrong_signer_mon = make_monitor(
+        type="stellar-sep10",
+        url="https://anchor.example.com/auth",
+        type_config={"network": "testnet", "signing_key": ISSUER_ID},
+    )
+    wrong_signer = get_check_type("stellar-sep10").run(wrong_signer_mon, allow_private=True)
+    assert not wrong_signer.success
+    assert server_pub in wrong_signer.error
+
+
+def test_validate_sep10_config(app):
+    cleaned = validate_monitor_payload(
+        {
+            "name": "SEP-10",
+            "url": "https://anchor.example.com",
+            "type": "stellar-sep10",
+            "type_config": {
+                "network": "testnet",
+                "endpoint_path": "auth",
+                "account_id": ACCOUNT_ID,
+            },
+        },
+        app.config,
+    )
+    assert cleaned["type"] == "stellar-sep10"
+    assert cleaned["type_config"]["endpoint_path"] == "/auth"
+
+    with pytest.raises(ValidationError):
+        validate_monitor_payload(
+            {
+                "name": "Bad",
+                "url": "https://anchor.example.com",
+                "type": "stellar-sep10",
+                "type_config": {"account_id": "not-a-g-key"},
+            },
+            app.config,
+        )
+
+    with pytest.raises(ValidationError):
+        validate_monitor_payload(
+            {
+                "name": "Bad",
+                "url": "https://anchor.example.com",
+                "type": "stellar-sep10",
+                "type_config": {"endpoint_path": "https://evil.example.com/auth"},
             },
             app.config,
         )
