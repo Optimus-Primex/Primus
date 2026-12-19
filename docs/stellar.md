@@ -11,7 +11,7 @@ are protocol-agnostic.
 | --- | --- | --- |
 | `stellar-horizon` | Horizon reachable and the latest ledger's close lag is within bounds | `network`, `max_ledger_lag_seconds` |
 | `soroban-rpc` | Soroban RPC node health, latest ledger and network passphrase | `network`, `max_ledger_lag_seconds`, `verify_passphrase` |
-| `soroban-contract` | A deployed contract's event stream via `getEvents` | `network`, `contract_id`, `lookback_ledgers`, `expect_events` |
+| `soroban-contract` | A deployed contract's event stream via `getEvents` | `network`, `contract_id`, `lookback_ledgers`, `expect_events`, `topic` |
 | `stellar-account` | An account exists and its XLM balance meets a minimum | `network`, `account_id`, `min_xlm_balance` |
 | `stellar-asset` | An issued asset exists on Horizon | `network`, `asset_code`, `asset_issuer` |
 | `stellar-anchor` | An anchor's `stellar.toml` and SEP-24/SEP-31 info endpoints | `network`, `services`, `asset_code`, `require_deposit`, `require_withdraw`, `required_fields` |
@@ -67,10 +67,16 @@ the StrKey checksum as well as the address type.
     "network": "testnet",
     "contract_id": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
     "lookback_ledgers": 1000,
-    "expect_events": true
+    "expect_events": true,
+    "topic": "StatusReported"
   }
 }
 ```
+
+`topic` is optional. When set (either as a Soroban symbol name such as
+`StatusReported` or as a pre-encoded base64 `SCVal` XDR string), Primus adds a
+`topics` filter to `getEvents` and records the matching entries in
+`detail.matched_events`.
 
 Check an account's XLM balance:
 

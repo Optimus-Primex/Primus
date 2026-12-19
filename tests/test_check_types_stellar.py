@@ -193,6 +193,95 @@ def test_soroban_contract_expect_events_fails_when_empty(monkeypatch):
     assert "no events" in result.error.lower()
 
 
+def test_soroban_contract_topic_filter_matches(monkeypatch):
+    from stellar_sdk import scval
+
+    expected_topic_xdr = scval.to_symbol("StatusReported").to_xdr()
+    seen_filters = []
+
+    def _fake(url, method, params=None, **kwargs):
+        if method == "getLatestLedger":
+            return {"sequence": 5000}, None, 4.0
+        if method == "getEvents":
+            seen_filters.append(params["filters"])
+            return {
+                "events": [
+                    {
+                        "id": "0001-0000",
+                        "type": "contract",
+                        "ledger": 4999,
+                        "topic": [expected_topic_xdr],
+                    }
+                ],
+                "latestLedger": 5000,
+            }, None, 6.0
+        raise AssertionError(method)
+
+    monkeypatch.setattr(JSON_RPC, _fake)
+    monitor = make_monitor(
+        type="soroban-contract",
+        type_config={
+            "contract_id": CONTRACT_ID,
+            "expect_events": True,
+            "topic": "StatusReported",
+        },
+    )
+    result = get_check_type("soroban-contract").run(monitor, allow_private=True)
+    assert result.success
+    assert seen_filters[0][0]["topics"] == [[expected_topic_xdr, "**"]]
+    assert result.detail["topic"] == "StatusReported"
+    assert result.detail["events_found"] == 1
+    assert result.detail["matched_events"] == [
+        {"id": "0001-0000", "type": "contract", "ledger": 4999, "topic": [expected_topic_xdr]}
+    ]
+
+
+def test_soroban_contract_topic_filter_no_match_fails_when_expected(monkeypatch):
+    def _fake(url, method, params=None, **kwargs):
+        if method == "getLatestLedger":
+            return {"sequence": 5000}, None, 4.0
+        return {"events": [], "latestLedger": 5000}, None, 4.0
+
+    monkeypatch.setattr(JSON_RPC, _fake)
+    monitor = make_monitor(
+        type="soroban-contract",
+        type_config={
+            "contract_id": CONTRACT_ID,
+            "expect_events": True,
+            "topic": "transfer",
+        },
+    )
+    result = get_check_type("soroban-contract").run(monitor, allow_private=True)
+    assert not result.success
+    assert "transfer" in result.error
+    assert result.detail["topic"] == "transfer"
+    assert result.detail["matched_events"] == []
+
+
+def test_validate_soroban_contract_topic_config(app):
+    cleaned = validate_monitor_payload(
+        {
+            "name": "Contract",
+            "url": "https://soroban-testnet.stellar.org",
+            "type": "soroban-contract",
+            "type_config": {"contract_id": CONTRACT_ID, "topic": "  transfer  "},
+        },
+        app.config,
+    )
+    assert cleaned["type_config"]["topic"] == "transfer"
+
+    with pytest.raises(ValidationError):
+        validate_monitor_payload(
+            {
+                "name": "Bad",
+                "url": "https://soroban-testnet.stellar.org",
+                "type": "soroban-contract",
+                "type_config": {"contract_id": CONTRACT_ID, "topic": 123},
+            },
+            app.config,
+        )
+
+
 # -- Account / asset --------------------------------------------------------
 def test_account_success(monkeypatch):
     data = {
