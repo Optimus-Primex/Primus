@@ -51,7 +51,7 @@ Returns `{"monitors": [ ... ]}`. A monitor object looks like:
   "type_config": {"redirect_policy": "follow", "max_redirects": 5},
   "url": "https://example.com",
   "method": "GET",
-  "expected_status": 200,
+  "expected_status": "200",
   "timeout_seconds": 10,
   "interval_seconds": 300,
   "enabled": true,
@@ -78,7 +78,7 @@ Body (JSON):
 | `type`             | no       | Check type slug, default `http` (see `GET /api/health` and the dashboard). |
 | `type_config`      | no       | JSON object with type-specific options.             |
 | `method`           | no       | `GET` (default) or `HEAD`.                          |
-| `expected_status`  | no       | 100–599, default `200`.                             |
+| `expected_status`  | no       | Code (100–599) or inclusive range like `"200-299"`; default `"200"`. |
 | `timeout_seconds`  | no       | 1–`PRIMUS_MAX_TIMEOUT`.                             |
 | `interval_seconds` | no       | `PRIMUS_MIN_INTERVAL`–`PRIMUS_MAX_INTERVAL`.        |
 | `enabled`          | no       | Boolean, default `true`.                            |

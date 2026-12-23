@@ -17,8 +17,46 @@ from .check_types import (
     get_check_type,
     truncate,
 )
+from .validators import ValidationError, expected_status_matches, normalize_expected_status
 
-__all__ = ["CheckResult", "DEFAULT_USER_AGENT", "check_with_retries", "perform_check"]
+__all__ = [
+    "CheckResult",
+    "DEFAULT_USER_AGENT",
+    "check_with_retries",
+    "classify_status",
+    "perform_check",
+]
+
+
+def classify_status(
+    expected_status,
+    status_code: int | None,
+    latency_ms: float | None,
+    *,
+    detail: dict | None = None,
+) -> CheckResult:
+    """Classify an HTTP response against an expected code or inclusive range."""
+
+    try:
+        expected = normalize_expected_status(expected_status)
+        matched = expected_status_matches(expected_status, status_code)
+    except ValidationError as exc:
+        return CheckResult(
+            False,
+            status_code,
+            latency_ms,
+            truncate(f"Invalid expected status: {exc}"),
+            detail=detail,
+        )
+    if matched:
+        return CheckResult(True, status_code, latency_ms, detail=detail)
+    return CheckResult(
+        False,
+        status_code,
+        latency_ms,
+        truncate(f"Expected HTTP {expected}, received {status_code}"),
+        detail=detail,
+    )
 
 
 def perform_check(

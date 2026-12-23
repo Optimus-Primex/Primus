@@ -96,7 +96,8 @@ class Monitor(db.Model):
     #: Target URL. Required by types that declare ``requires_url`` (e.g. http).
     url = db.Column(db.String(2048), nullable=True)
     method = db.Column(db.String(8), nullable=False, default="GET")
-    expected_status = db.Column(db.Integer, nullable=False, default=200)
+    #: Expected HTTP status code or inclusive range (e.g. ``"200"`` or ``"200-299"``).
+    expected_status = db.Column(db.String(32), nullable=False, default="200")
     timeout_seconds = db.Column(db.Integer, nullable=False, default=10)
     interval_seconds = db.Column(db.Integer, nullable=False, default=300)
     enabled = db.Column(db.Boolean, nullable=False, default=True)

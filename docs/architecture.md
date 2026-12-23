@@ -48,7 +48,7 @@ id            PK              id            PK                 id           PK
 username      UQ              user_id       FK -> users.id     monitor_id   FK
 email         UQ              name                             success      bool
 password_hash                 url                              status_code
-api_token     UQ              method / expected_status         latency_ms
+api_token     UQ              method / expected_status (str)   latency_ms
 is_active                     timeout_seconds / interval_secs  error
 created_at                    enabled                          checked_at
                               last_status / last_status_code

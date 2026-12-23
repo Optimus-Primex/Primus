@@ -39,8 +39,11 @@
       </div>
       <div>
         <label for="expected_status">Expected status</label>
-        <input id="expected_status" name="expected_status" type="number" min="100" max="599"
-               value="{{ val.expected_status if val.expected_status is defined else (monitor.expected_status if monitor else 200) }}">
+        <input id="expected_status" name="expected_status" type="text" inputmode="numeric"
+               placeholder="200 or 200-299" pattern="\s*[0-9]{3}\s*(-\s*[0-9]{3}\s*)?"
+               title="An HTTP status code (100-599) or inclusive range like 200-299"
+               value="{{ val.expected_status if val.expected_status is defined else (monitor.expected_status if monitor else '200') }}">
+        <p class="muted">A single code or an inclusive range such as <code>200-299</code>.</p>
       </div>
     </div>
 

@@ -39,6 +39,39 @@ def test_create_monitor_via_form(auth_client, db):
     assert Monitor.query.filter_by(name="New monitor").count() == 1
 
 
+def test_create_monitor_via_form_with_expected_status_range(auth_client, db):
+    response = auth_client.post(
+        "/monitors",
+        data={
+            "name": "Range monitor",
+            "url": "https://example.org",
+            "method": "GET",
+            "expected_status": "200-299",
+            "timeout_seconds": "10",
+            "interval_seconds": "300",
+            "enabled": "on",
+        },
+    )
+    assert response.status_code == 302
+    monitor = Monitor.query.filter_by(name="Range monitor").one()
+    assert monitor.expected_status == "200-299"
+
+
+def test_create_monitor_via_form_rejects_bad_expected_status(auth_client):
+    response = auth_client.post(
+        "/monitors",
+        data={
+            "name": "Bad range",
+            "url": "https://example.org",
+            "expected_status": "200-",
+            "timeout_seconds": "10",
+            "interval_seconds": "300",
+        },
+    )
+    assert response.status_code == 400
+    assert Monitor.query.filter_by(name="Bad range").count() == 0
+
+
 def test_create_monitor_rejects_bad_url(auth_client):
     response = auth_client.post("/monitors", data={"name": "Bad", "url": "not-a-url"})
     assert response.status_code == 400

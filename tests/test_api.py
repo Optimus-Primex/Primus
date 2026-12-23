@@ -62,6 +62,60 @@ def test_create_monitor_requires_json(client, api_headers):
     assert response.status_code == 400
 
 
+def test_create_monitor_accepts_expected_status_range(client, api_headers, http_server):
+    response = client.post(
+        "/api/monitors",
+        json={
+            "name": "Range",
+            "url": f"{http_server}/ok",
+            "expected_status": " 200 - 299 ",
+            "interval_seconds": 60,
+        },
+        headers=api_headers,
+    )
+    assert response.status_code == 201
+    assert response.get_json()["expected_status"] == "200-299"
+
+
+def test_create_monitor_accepts_integer_expected_status(client, api_headers, http_server):
+    response = client.post(
+        "/api/monitors",
+        json={
+            "name": "Single",
+            "url": f"{http_server}/ok",
+            "expected_status": 204,
+            "interval_seconds": 60,
+        },
+        headers=api_headers,
+    )
+    assert response.status_code == 201
+    assert response.get_json()["expected_status"] == "204"
+
+
+def test_create_monitor_rejects_malformed_expected_status_range(client, api_headers, http_server):
+    response = client.post(
+        "/api/monitors",
+        json={
+            "name": "Bad range",
+            "url": f"{http_server}/ok",
+            "expected_status": "299-200",
+            "interval_seconds": 60,
+        },
+        headers=api_headers,
+    )
+    assert response.status_code == 422
+
+
+def test_patch_monitor_expected_status_range(client, api_headers, sample_monitor):
+    response = client.patch(
+        f"/api/monitors/{sample_monitor.id}",
+        json={"expected_status": "200-299"},
+        headers=api_headers,
+    )
+    assert response.status_code == 200
+    assert response.get_json()["expected_status"] == "200-299"
+
+
 def test_patch_monitor(client, api_headers, sample_monitor):
     response = client.patch(
         f"/api/monitors/{sample_monitor.id}",

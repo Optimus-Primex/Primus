@@ -98,6 +98,10 @@ def http_server():
         def do_GET(self):  # noqa: N802 - http.server API
             if self.path == "/ok":
                 self._respond(200, b"ok")
+            elif self.path == "/created":
+                self._respond(201, b"created")
+            elif self.path == "/no-content":
+                self._respond(204, b"")
             elif self.path == "/bad":
                 self._respond(500, b"boom")
             elif self.path == "/missing":

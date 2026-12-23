@@ -21,6 +21,10 @@ MAX_REDIRECTS = 5
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,64}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+EXPECTED_STATUS_MIN = 100
+EXPECTED_STATUS_MAX = 599
+STATUS_SINGLE_RE = re.compile(r"^[0-9]+$")
+STATUS_RANGE_RE = re.compile(r"^([0-9]+)\s*-\s*([0-9]+)$")
 
 
 class ValidationError(ValueError):
@@ -185,6 +189,65 @@ def _clean_int(value, field: str) -> int:
         raise ValidationError(f"{field} must be an integer") from None
 
 
+def parse_expected_status(value) -> tuple[int, int]:
+    """Parse an expected status code or inclusive ``A-B`` range.
+
+    Accepts an integer or a string containing a single code or range (with
+    optional surrounding/separator whitespace).  Returns ``(start, end)`` and
+    raises :class:`ValidationError` for malformed, reversed, or out-of-bounds
+    values.
+    """
+
+    if isinstance(value, bool):
+        raise ValidationError("expected_status must be an HTTP status code or range like 200-299")
+    if isinstance(value, int):
+        start = end = value
+    elif isinstance(value, str):
+        text = value.strip()
+        match = STATUS_RANGE_RE.match(text)
+        if match:
+            start, end = int(match.group(1)), int(match.group(2))
+        elif STATUS_SINGLE_RE.match(text):
+            start = end = int(text)
+        else:
+            raise ValidationError(
+                "expected_status must be an HTTP status code or range like 200-299"
+            )
+    else:
+        raise ValidationError("expected_status must be an HTTP status code or range like 200-299")
+
+    if not (
+        EXPECTED_STATUS_MIN <= start <= EXPECTED_STATUS_MAX
+        and EXPECTED_STATUS_MIN <= end <= EXPECTED_STATUS_MAX
+    ):
+        raise ValidationError(
+            f"expected_status must be between {EXPECTED_STATUS_MIN} and {EXPECTED_STATUS_MAX}"
+        )
+    if start > end:
+        raise ValidationError("expected_status range start must not exceed end")
+    return start, end
+
+
+def normalize_expected_status(value) -> str:
+    """Return the canonical stored form of an expected status code/range."""
+
+    start, end = parse_expected_status(value)
+    return str(start) if start == end else f"{start}-{end}"
+
+
+def expected_status_matches(expected_status, status_code: int | None) -> bool:
+    """Return whether ``status_code`` falls within ``expected_status``."""
+
+    if status_code is None:
+        return False
+    start, end = parse_expected_status(expected_status)
+    try:
+        code = int(status_code)
+    except (TypeError, ValueError):
+        return False
+    return start <= code <= end
+
+
 def validate_monitor_payload(data: dict, config, partial: bool = False) -> dict:
     """Validate and normalise a monitor create/update payload.
 
@@ -203,7 +266,7 @@ def validate_monitor_payload(data: dict, config, partial: bool = False) -> dict:
     allow_private = config["PRIMUS_ALLOW_PRIVATE_TARGETS"]
     defaults = {
         "method": "GET",
-        "expected_status": 200,
+        "expected_status": "200",
         "timeout_seconds": config["PRIMUS_DEFAULT_TIMEOUT"],
         "interval_seconds": config["PRIMUS_MIN_INTERVAL"] * 10,
         "enabled": True,
@@ -257,10 +320,7 @@ def validate_monitor_payload(data: dict, config, partial: bool = False) -> dict:
         cleaned["method"] = method
 
     if "expected_status" in data:
-        status = _clean_int(data["expected_status"], "expected_status")
-        if not 100 <= status <= 599:
-            raise ValidationError("expected_status must be between 100 and 599")
-        cleaned["expected_status"] = status
+        cleaned["expected_status"] = normalize_expected_status(data["expected_status"])
 
     if "timeout_seconds" in data:
         timeout = _clean_int(data["timeout_seconds"], "timeout_seconds")

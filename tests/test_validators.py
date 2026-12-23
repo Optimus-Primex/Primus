@@ -13,6 +13,9 @@ from primus.services.validators import (
     ValidationError,
     assert_public_host,
     build_safe_opener,
+    expected_status_matches,
+    normalize_expected_status,
+    parse_expected_status,
     validate_monitor_payload,
     validate_url,
     validate_user_credentials,
@@ -125,7 +128,7 @@ def test_validate_monitor_payload_applies_defaults(app):
     )
     assert cleaned["name"] == "My site"
     assert cleaned["method"] == "GET"
-    assert cleaned["expected_status"] == 200
+    assert cleaned["expected_status"] == "200"
     assert cleaned["enabled"] is True
     assert cleaned["interval_seconds"] > 0
 
@@ -149,6 +152,99 @@ def test_validate_monitor_payload_rejects_bad_method(app):
         validate_monitor_payload(
             {"name": "x", "url": "https://example.com", "method": "POST"}, app.config
         )
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (200, "200"),
+        ("200", "200"),
+        (" 201 ", "201"),
+        ("200-299", "200-299"),
+        (" 200 - 299 ", "200-299"),
+        ("100-599", "100-599"),
+        ("204-204", "204"),
+    ],
+)
+def test_normalize_expected_status_accepts_codes_and_ranges(value, expected):
+    assert normalize_expected_status(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (200, (200, 200)),
+        ("200", (200, 200)),
+        (" 200 - 299 ", (200, 299)),
+    ],
+)
+def test_parse_expected_status_returns_bounds(value, expected):
+    assert parse_expected_status(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        " ",
+        "abc",
+        "2xx",
+        "200-",
+        "-299",
+        "200-299-400",
+        "200.5",
+        "99",
+        "600",
+        "099-200",
+        "200-600",
+        "299-200",
+        "200-100",
+        None,
+        200.0,
+        True,
+        False,
+        [],
+    ],
+)
+def test_expected_status_rejects_malformed_or_out_of_bounds(value):
+    with pytest.raises(ValidationError, match="expected_status"):
+        normalize_expected_status(value)
+
+
+@pytest.mark.parametrize(
+    "value,expected", [("200-299", "200-299"), (" 200 ", "200"), (200, "200")]
+)
+def test_validate_monitor_payload_normalises_expected_status(app, value, expected):
+    cleaned = validate_monitor_payload(
+        {"name": "x", "url": "https://example.com", "expected_status": value}, app.config
+    )
+    assert cleaned["expected_status"] == expected
+
+
+@pytest.mark.parametrize("value", ["200-", "299-200", "600", "abc", "200-299-300"])
+def test_validate_monitor_payload_rejects_bad_expected_status(app, value):
+    with pytest.raises(ValidationError, match="expected_status"):
+        validate_monitor_payload(
+            {"name": "x", "url": "https://example.com", "expected_status": value}, app.config
+        )
+
+
+@pytest.mark.parametrize(
+    "expected_status,code,matches",
+    [
+        (200, 200, True),
+        ("200", 200, True),
+        ("200-299", 200, True),
+        ("200-299", 201, True),
+        ("200-299", 204, True),
+        ("200-299", 299, True),
+        ("200-299", 500, False),
+        ("200-299", 199, False),
+        ("200-299", None, False),
+    ],
+)
+def test_expected_status_matches_supports_ranges(expected_status, code, matches):
+    assert expected_status_matches(expected_status, code) is matches
 
 
 def test_validate_user_credentials_normalises_email(app):
