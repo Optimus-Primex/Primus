@@ -198,7 +198,7 @@ def _form_payload() -> dict:
         "type": form.get("type", DEFAULT_TYPE),
         "url": form.get("url", ""),
         "method": form.get("method", "GET"),
-        "expected_status": form.get("expected_status", 200),
+        "expected_status": form.get("expected_status", "200"),
         "timeout_seconds": form.get(
             "timeout_seconds", current_app.config["PRIMUS_DEFAULT_TIMEOUT"]
         ),

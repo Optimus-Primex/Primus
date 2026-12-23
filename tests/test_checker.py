@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from primus.services.checker import CheckResult, check_with_retries, perform_check
+from primus.services.checker import (
+    CheckResult,
+    check_with_retries,
+    classify_status,
+    perform_check,
+)
 
 
 def make_monitor(url, method="GET", timeout=5, expected=200, type_config=None):
@@ -36,6 +41,38 @@ def test_perform_check_honours_expected_status(http_server):
     result = perform_check(make_monitor(f"{http_server}/missing", expected=404), allow_private=True)
     assert result.success
     assert result.status_code == 404
+
+
+def test_perform_check_honours_expected_status_range(http_server):
+    for path, status_code in (("/ok", 200), ("/created", 201), ("/no-content", 204)):
+        result = perform_check(
+            make_monitor(f"{http_server}{path}", expected="200-299"),
+            allow_private=True,
+        )
+        assert result.success
+        assert result.status_code == status_code
+
+
+def test_perform_check_rejects_status_outside_expected_range(http_server):
+    result = perform_check(
+        make_monitor(f"{http_server}/bad", expected="200-299"),
+        allow_private=True,
+    )
+    assert not result.success
+    assert result.status_code == 500
+    assert "Expected HTTP 200-299" in result.error
+
+
+def test_classify_status_supports_codes_and_ranges():
+    assert classify_status(200, 200, 1.0).success
+    assert classify_status("200", 200, 1.0).success
+    assert classify_status("200-299", 201, 1.0).success
+    assert classify_status("200-299", 204, 1.0).success
+    invalid = classify_status("200-299", 500, 1.0)
+    assert not invalid.success
+    assert invalid.status_code == 500
+    assert "Expected HTTP 200-299" in invalid.error
+    assert not classify_status("200-299", None, 1.0).success
 
 
 def test_perform_check_supports_head(http_server):

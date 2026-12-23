@@ -6,6 +6,12 @@ All notable changes to Primus are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- Monitor `expected_status` accepts an HTTP status code or inclusive range
+  (for example `"200-299"`), with validation, normalisation and migration of
+  existing single-code values.
+
 ### Fixed
 
 - Validate Stellar account and contract identifiers with their StrKey checksums,

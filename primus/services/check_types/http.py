@@ -151,18 +151,12 @@ def _redirect_detail(
 
 
 def _classify(
-    expected: int,
+    expected: int | str,
     code: int | None,
     latency_ms: float,
     *,
     detail: dict | None = None,
 ) -> CheckResult:
-    if code == expected:
-        return CheckResult(True, code, latency_ms, detail=detail)
-    return CheckResult(
-        False,
-        code,
-        latency_ms,
-        truncate(f"Expected HTTP {expected}, received {code}"),
-        detail=detail,
-    )
+    from ..checker import classify_status
+
+    return classify_status(expected, code, latency_ms, detail=detail)
